@@ -32,6 +32,7 @@
 #include <acpi/acpi_drivers.h>
 #include <linux/input.h>
 #include <linux/input/sparse-keymap.h>
+#include <linux/version.h>
 
 
 MODULE_AUTHOR("Heiher");
@@ -49,8 +50,15 @@ MODULE_LICENSE("GPL");
 #define ACPI_PCC_INPUT_PHYS    "panasonic/hbtn0"
 
 static int acpi_pcc_hbtn_add(struct acpi_device *device);
-static int acpi_pcc_hbtn_remove(struct acpi_device *device);
-static void acpi_pcc_hbtn_notify(struct acpi_device *device, u32 event);
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 2, 0)
+#define PCC_REMOVE_RET void
+#define PCC_REMOVE_RETURN(x) return
+#else
+#define PCC_REMOVE_RET int
+#define PCC_REMOVE_RETURN(x) return (x)
+#endif
+
+static PCC_REMOVE_RET acpi_pcc_hbtn_remove(struct acpi_device *device);static void acpi_pcc_hbtn_notify(struct acpi_device *device, u32 event);
 
 static const struct acpi_device_id pcc_device_ids[] = {
     { "MAT001F", 0},
@@ -65,7 +73,7 @@ static struct acpi_driver acpi_pcc_driver = {
     .ids =        pcc_device_ids,
     .ops =        {
                 .add =       acpi_pcc_hbtn_add,
- // terrible 6.2 =< fix               .remove =    acpi_pcc_hbtn_remove,
+                .remove =    acpi_pcc_hbtn_remove,
                 .notify =    acpi_pcc_hbtn_notify,
             },
 };
@@ -161,14 +169,12 @@ static int acpi_pcc_init_input(struct pcc_acpi *pcc)
     if (error) {
         ACPI_DEBUG_PRINT((ACPI_DB_ERROR,
                   "Unable to register input device\n"));
-        goto err_free_keymap;
+        goto err_free_dev;
     }
 
     pcc->input_dev = input_dev;
     return 0;
 
- err_free_keymap:
-    input_unregister_device(input_dev);
  err_free_dev:
     input_free_device(input_dev);
     return error;
@@ -239,18 +245,22 @@ static int __init acpi_pcc_init(void)
     return 0;
 }
 
-static int acpi_pcc_hbtn_remove(struct acpi_device *device)
+static PCC_REMOVE_RET acpi_pcc_hbtn_remove(struct acpi_device *device)
 {
-    struct pcc_acpi *pcc = acpi_driver_data(device);
+    struct pcc_acpi *pcc;
 
-    if (!device || !pcc)
-        return -EINVAL;
+    if (!device)
+        PCC_REMOVE_RETURN(-EINVAL);
+
+    pcc = acpi_driver_data(device);
+    if (!pcc)
+        PCC_REMOVE_RETURN(-EINVAL);
 
     acpi_pcc_destroy_input(pcc);
-
+    device->driver_data = NULL;
     kfree(pcc);
 
-    return 0;
+    PCC_REMOVE_RETURN(0);
 }
 
 static void __exit acpi_pcc_exit(void)
